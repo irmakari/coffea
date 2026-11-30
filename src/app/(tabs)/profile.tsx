@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import {
   Avatar,
   Button,
+  Icon,
   ListRow,
   Screen,
   SectionHeader,
@@ -24,22 +25,27 @@ import {
   type PhotoSource,
 } from "@/features/entries/pickPhoto";
 import { isCoffeeType } from "@/features/entries/types";
+import { passport } from "@/features/map/coffeeMap";
 import { computeStreak } from "@/features/stats/stats";
 import { AVATAR_SIZE, useProfile } from "@/features/profile/ProfileProvider";
 import { useTabCup } from "@/features/profile/tabCup";
+import { useChosenArcDrinks } from "@/features/entries/arcDrinks";
 import { reminderTime, useReminderSettings } from "@/features/reminders/streakReminder";
 import { useTheme } from "@/features/theme/theme";
-import { currencyLabel, formatDate, formatNumber, t } from "@/i18n";
+import { currencyLabel, formatDate, formatNumber, languages, t, useLanguage } from "@/i18n";
 import { colors, radii, sizes, spacing, themed } from "@/theme";
 
 export default function ProfileScreen() {
   const { session } = useAuth();
   const { profile, setAvatar, removeAvatar } = useProfile();
   const cup = useTabCup();
+  const arcDrinks = useChosenArcDrinks();
   const { entries } = useEntries();
   const streak = computeStreak(entries);
   const album = buildAlbum(entries);
+  const stamps = passport(entries);
   const theme = useTheme();
+  const language = useLanguage();
   const reminder = useReminderSettings();
   const favorite = useFavoriteCoffee();
   const [signingOut, setSigningOut] = useState(false);
@@ -199,6 +205,47 @@ export default function ProfileScreen() {
         ))}
       </Pressable>
 
+      {/* Where the pinned coffees were had; opens the coffee map. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${t("passport.title")}, ${t("passport.open")}`}
+        onPress={() => router.push("/map")}
+        style={({ pressed }) => [styles.passport, pressed && styles.pressed]}
+      >
+        <View style={styles.passportHead}>
+          <Icon name="map" size={20} />
+          <Text variant="bodyStrong" style={styles.passportTitle}>
+            {t("passport.title")}
+          </Text>
+          <Icon name="chevronRight" size={16} color="textMuted" />
+        </View>
+        {stamps.cities.length === 0 ? (
+          <Text variant="small" color="textSecondary">
+            {t("passport.empty")}
+          </Text>
+        ) : (
+          <>
+            <View style={styles.passportStats}>
+              {[
+                { count: stamps.districts, key: "districts" as const },
+                { count: stamps.cities.length, key: "cities" as const },
+                { count: stamps.countries.length, key: "countries" as const },
+              ].map((stat, index) => (
+                <View key={stat.key} style={[styles.stat, index > 0 && styles.statDivided]}>
+                  <Text variant="heading">{formatNumber(stat.count)}</Text>
+                  <Text variant="caption" color="textSecondary" numberOfLines={1}>
+                    {t(stat.count === 1 ? `passport.${stat.key}.one` : `passport.${stat.key}.other`)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            <Text variant="small" color="textSecondary" numberOfLines={2}>
+              {stamps.cities.join(" · ")}
+            </Text>
+          </>
+        )}
+      </Pressable>
+
       {failure ? (
         <Text
           variant="small"
@@ -255,9 +302,23 @@ export default function ProfileScreen() {
               onPress={() => router.push("/settings/cup")}
             />
             <ListRow
+              label={t("profile.arc")}
+              value={
+                arcDrinks.length > 0
+                  ? t("profile.arcCount", { count: formatNumber(arcDrinks.length) })
+                  : t("profile.arcAutomatic")
+              }
+              onPress={() => router.push("/settings/arc")}
+            />
+            <ListRow
               label={t("profile.theme")}
               value={t(`settings.theme.names.${theme}`)}
               onPress={() => router.push("/settings/theme")}
+            />
+            <ListRow
+              label={t("profile.language")}
+              value={languages[language].name}
+              onPress={() => router.push("/settings/language")}
             />
           </View>
         </View>
@@ -323,6 +384,26 @@ const styles = themed(() => ({
     borderCurve: "continuous",
     borderWidth: sizes.hairline,
     borderColor: colors.border,
+  },
+  passport: {
+    marginTop: spacing.md,
+    padding: spacing.lg,
+    gap: spacing.md,
+    borderRadius: radii.frame,
+    borderCurve: "continuous",
+    borderWidth: sizes.hairline,
+    borderColor: colors.border,
+  },
+  passportHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  passportTitle: {
+    flex: 1,
+  },
+  passportStats: {
+    flexDirection: "row",
   },
   stat: {
     flex: 1,

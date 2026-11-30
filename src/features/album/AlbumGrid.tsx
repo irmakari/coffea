@@ -1,6 +1,17 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { CupMark, isIcedDrawing, Text } from '@/components/ui';
@@ -11,6 +22,10 @@ import { colors, radii, spacing } from '@/theme';
 import { albumShelves, shelfOf, slotNumber, type AlbumCard } from './album';
 
 const ART = 84;
+// The gap between one sticker's hop and the next, and the most of them
+// worth waiting for before the rest hop together.
+const STAGGER = 55;
+const STAGGER_MAX = 12;
 
 // A cup seen from above, in one flat grey: the shape of what is still to
 // collect, without giving away the drink. Iced drinks get their clear cup.
@@ -48,11 +63,48 @@ function Collected({ card }: { card: AlbumCard }) {
   return <CupMark drink={card.value} size={ART} />;
 }
 
-function Tile({ card }: { card: AlbumCard }) {
+// Each time the album comes into view, the collected stickers hop and
+// wobble in turn, as if just pressed onto the page. They never leave it, so
+// a swipe across shows them where they are.
+function useHop(live: boolean, order: number) {
+  const reduceMotion = useReducedMotion();
+  const hop = useSharedValue(0);
+  const tilt = useSharedValue(0);
+
+  useEffect(() => {
+    if (!live || reduceMotion || order < 0) return;
+    const delay = Math.min(order, STAGGER_MAX) * STAGGER;
+    hop.value = withDelay(
+      delay,
+      withSequence(
+        withTiming(1, { duration: 140, easing: Easing.out(Easing.quad) }),
+        withSpring(0, { damping: 8, stiffness: 220 }),
+      ),
+    );
+    tilt.value = withDelay(
+      delay,
+      withSequence(
+        withTiming(1, { duration: 90 }),
+        withTiming(-1, { duration: 120 }),
+        withTiming(0.5, { duration: 100 }),
+        withSpring(0, { damping: 10 }),
+      ),
+    );
+  }, [live, order, reduceMotion, hop, tilt]);
+
+  return useAnimatedStyle(() => ({
+    transform: [{ translateY: -hop.value * 10 }, { scale: 1 + hop.value * 0.08 }, { rotate: `${tilt.value * 6}deg` }],
+  }));
+}
+
+function Tile({ card, live, order }: { card: AlbumCard; live: boolean; order: number }) {
   const collected = !!card.latest;
+  const hopStyle = useHop(live, order);
   const art = (
     <>
-      <View style={styles.art}>{collected ? <Collected card={card} /> : <Silhouette drink={card.value} />}</View>
+      <Animated.View style={[styles.art, hopStyle]}>
+        {collected ? <Collected card={card} /> : <Silhouette drink={card.value} />}
+      </Animated.View>
       <Text variant="caption" color="textMuted" align="center">
         {slotNumber(card.number)}
       </Text>
@@ -89,8 +141,10 @@ function Tile({ card }: { card: AlbumCard }) {
 }
 
 // The album on its three shelves, each under its name and how many of it
-// are collected.
-export function AlbumGrid({ cards }: { cards: AlbumCard[] }) {
+// are collected. `live` is whether the album is on screen right now.
+export function AlbumGrid({ cards, live }: { cards: AlbumCard[]; live: boolean }) {
+  // Collected stickers hop in reading order, across the shelves.
+  let collectedSoFar = 0;
   return (
     <View style={styles.shelves}>
       {albumShelves.map((shelf) => {
@@ -109,7 +163,7 @@ export function AlbumGrid({ cards }: { cards: AlbumCard[] }) {
             </View>
             <View style={styles.grid}>
               {onShelf.map((card) => (
-                <Tile key={card.value} card={card} />
+                <Tile key={card.value} card={card} live={live} order={card.latest ? collectedSoFar++ : -1} />
               ))}
             </View>
           </View>

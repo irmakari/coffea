@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 
 import type { Person } from './friendsApi';
 
-type Face = Pick<Person, 'id' | 'username' | 'displayName' | 'avatarPath' | 'avatarUrl'>;
+export type Face = Pick<Person, 'id' | 'username' | 'displayName' | 'avatarPath' | 'avatarUrl'>;
 
 // One coffee a friend logged, as friends see it: what it was, how it was
 // served, their note and the sticker cut from its photo. Never the photo
@@ -64,9 +64,7 @@ export async function fetchFriendsLog(pageSize = LOG_PAGE_SIZE): Promise<LoggedC
   if (error) throw error;
   const rows = (data ?? []) as Row[];
   const paths = [
-    ...new Set(
-      rows.flatMap((row) => [row.avatar_path, row.sticker_path ?? null].filter((path) => path !== null)),
-    ),
+    ...new Set(rows.flatMap((row) => [row.avatar_path, row.sticker_path ?? null].filter((path) => path !== null))),
   ];
   const links = await createPhotoLinks(paths).catch(() => new Map<string, string>());
   return rows.map((row) => ({
@@ -101,9 +99,7 @@ export async function fetchFriendsLog(pageSize = LOG_PAGE_SIZE): Promise<LoggedC
 export function ownLog(entries: Entry[], person: Face, now = new Date()): LoggedCoffee[] {
   const catalog = new Set(albumSlots().map((slot) => slot.value.toLowerCase()));
   const had = entries.filter((entry) => new Date(entry.consumedAt) <= now);
-  const oldestFirst = [...had].sort(
-    (a, b) => a.consumedAt.localeCompare(b.consumedAt) || a.id.localeCompare(b.id),
-  );
+  const oldestFirst = [...had].sort((a, b) => a.consumedAt.localeCompare(b.consumedAt) || a.id.localeCompare(b.id));
   const numbers = new Map<string, number>();
   const collected = new Set<string>();
   for (const entry of oldestFirst) {
@@ -117,24 +113,29 @@ export function ownLog(entries: Entry[], person: Face, now = new Date()): Logged
   return had
     .filter((entry) => new Date(entry.consumedAt).getTime() > since)
     .sort((a, b) => b.consumedAt.localeCompare(a.consumedAt) || b.id.localeCompare(a.id))
-    .map((entry) => ({
-      id: entry.id,
-      person,
-      name: entry.name,
-      type: entry.type,
-      milk: entry.milk,
-      size: entry.size,
-      shots: entry.shots,
-      temperature: entry.temperature,
-      venue: entry.venue,
-      rating: entry.rating,
-      notes: entry.notes?.trim() || null,
-      consumedAt: entry.consumedAt,
-      albumNumber: numbers.get(entry.id) ?? null,
-      stickerPath: null,
-      stickerUrl: null,
-      photo: entry.photoUrl && entry.photoPath ? { url: entry.photoUrl, path: entry.photoPath } : null,
-    }));
+    .map((entry) => loggedFromEntry(entry, person, numbers.get(entry.id) ?? null));
+}
+
+// One of the user's own coffees in the shape friends' come in.
+export function loggedFromEntry(entry: Entry, person: Face, albumNumber: number | null = null): LoggedCoffee {
+  return {
+    id: entry.id,
+    person,
+    name: entry.name,
+    type: entry.type,
+    milk: entry.milk,
+    size: entry.size,
+    shots: entry.shots,
+    temperature: entry.temperature,
+    venue: entry.venue,
+    rating: entry.rating,
+    notes: entry.notes?.trim() || null,
+    consumedAt: entry.consumedAt,
+    albumNumber,
+    stickerPath: null,
+    stickerUrl: null,
+    photo: entry.photoUrl && entry.photoPath ? { url: entry.photoUrl, path: entry.photoPath } : null,
+  };
 }
 
 // Friends' coffees and the user's own, newest first. When friends' fill a

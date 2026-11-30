@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
@@ -114,6 +114,7 @@ export default function DiaryScreen() {
     pagerRef.current?.setPage(diaryViews.indexOf(next));
   };
   const album = useMemo(() => buildAlbum(entries), [entries]);
+  const focused = useIsFocused();
 
   // The calendar shows one month, or zooms out to the whole year. Pinching
   // in on a month, or tapping its year, shows the year; pinching out on a
@@ -403,7 +404,7 @@ export default function DiaryScreen() {
                 <GestureDetector gesture={yearPinch}>
                   <Animated.View
                     style={[
-                      styles.calendarCard,
+                      styles.yearCard,
                       { transformOrigin: origin },
                       yearStyle,
                     ]}
@@ -507,7 +508,7 @@ export default function DiaryScreen() {
               {t("album.body")}
             </Text>
             <View style={styles.album}>
-              <AlbumGrid cards={album} />
+              <AlbumGrid cards={album} live={focused && view === "album"} />
             </View>
           </ScrollView>
         </View>
@@ -590,6 +591,11 @@ const styles = themed(() => ({
   // Straight on the page, like the lists below it.
   calendarCard: {
     marginTop: spacing.xl,
+  },
+  // The year sits closer under its title than a month does, so all twelve
+  // months and the key fit on the first screen.
+  yearCard: {
+    marginTop: spacing.sm,
   },
   list: {
     marginTop: spacing.xl + 4,

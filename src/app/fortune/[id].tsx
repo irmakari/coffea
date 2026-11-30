@@ -35,6 +35,8 @@ export default function FortuneScreen() {
   const { friends } = useFriends();
   const reduceMotion = useReducedMotion();
   const [stage, setStage] = useState<Stage>('intro');
+  // How many meanings have surfaced, and which one is ringed in the cup.
+  const [revealed, setRevealed] = useState(0);
   const [active, setActive] = useState(-1);
 
   const readings = useMemo(() => (cup ? readCup(cup, entries, friends.length) : []), [cup, entries, friends.length]);
@@ -49,6 +51,7 @@ export default function FortuneScreen() {
     const timers = readings.map((_, index) =>
       setTimeout(
         () => {
+          setRevealed(index + 1);
           setActive(index);
           tapFeedback();
         },
@@ -152,7 +155,7 @@ export default function FortuneScreen() {
         <View style={styles.reading}>
           <Text variant="heading">{t('fortune.reading')}</Text>
           {readings.map((reading, index) =>
-            index <= active ? (
+            index < revealed ? (
               <Animated.View key={reading.symbol} entering={reduceMotion ? undefined : FadeInDown.springify().damping(16)}>
                 <Pressable
                   accessibilityRole="button"
@@ -172,7 +175,7 @@ export default function FortuneScreen() {
               </Animated.View>
             ) : null,
           )}
-          {active >= readings.length - 1 ? (
+          {revealed >= readings.length ? (
             <Animated.View entering={FadeInDown.delay(400)} style={styles.end}>
               <Text variant="caption" color="textMuted" align="center">
                 {t('fortune.disclaimer')}

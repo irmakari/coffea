@@ -62,6 +62,25 @@ const glyphs = {
       <Circle cx={19} cy={12} r={1} />
     </>
   ),
+  pin: (
+    <>
+      <Path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z" />
+      <Circle cx={12} cy={9.5} r={2.5} />
+    </>
+  ),
+  map: (
+    <>
+      <Path d="m9 4-6 2.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4Z" />
+      <Path d="M9 4v13.5M15 6.5V20" />
+    </>
+  ),
+  locate: (
+    <>
+      <Circle cx={12} cy={12} r={7} />
+      <Circle cx={12} cy={12} r={2} />
+      <Path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </>
+  ),
   chevronRight: <Path d="m9 18 6-6-6-6" />,
   chevronLeft: <Path d="m15 18-6-6 6-6" />,
   heart: (

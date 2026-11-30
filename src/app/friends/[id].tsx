@@ -19,6 +19,7 @@ import { albumSlots } from '@/features/album/album';
 import type { Activity } from '@/features/album/albumFriendsApi';
 import { FriendCoffeeSheet } from '@/features/album/FriendCoffeeSheet';
 import { ActivityRow, coffeeName } from '@/features/album/FriendsAlbum';
+import { FriendFavs } from '@/features/favs/FriendFavs';
 import { openFriendMenu } from '@/features/friends/friendMenu';
 import { personName } from '@/features/friends/friendsApi';
 import { useFriends } from '@/features/friends/FriendsProvider';
@@ -108,6 +109,8 @@ export default function FriendScreen() {
           ) : null}
         </View>
       </View>
+
+      <FriendFavs friendId={person.id} name={name} />
 
       {page.status === 'ready' && !hidden && shelf.length > 0 ? (
         <View style={styles.shelfSection}>

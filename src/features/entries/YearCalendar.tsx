@@ -9,7 +9,7 @@ import type { Entry } from './types';
 
 export const YEAR_COLUMNS = 3;
 const COLUMN_GAP = spacing.lg;
-const ROW_GAP = spacing.xl;
+const ROW_GAP = spacing.lg;
 const DAY_GAP = 2;
 
 // Where a month's tile sits in the year, as a share of the grid's width and
@@ -129,9 +129,25 @@ export function YearCalendar({ width, year, entries, onPickMonth }: YearCalendar
 
   return (
     <View style={styles.root}>
-      <Text color="textSecondary">
-        {t('diary.year.summary', { cups: formatNumber(cups), days: formatNumber(days) })}
-      </Text>
+      {/* The year's total and the key to its dots share one line, so both are
+          in view as soon as the year opens. */}
+      <View style={styles.top}>
+        <Text color="textSecondary" numberOfLines={1} style={styles.summary}>
+          {t('diary.year.summary', { cups: formatNumber(cups), days: formatNumber(days) })}
+        </Text>
+        <View style={styles.legend}>
+          <Text variant="caption" color="textMuted">
+            {t('diary.year.less')}
+          </Text>
+          <View style={[styles.day, styles.legendDot]} />
+          <View style={[styles.day, styles.one, styles.legendDot]} />
+          <View style={[styles.day, styles.two, styles.legendDot]} />
+          <View style={[styles.day, styles.many, styles.legendDot]} />
+          <Text variant="caption" color="textMuted">
+            {t('diary.year.more')}
+          </Text>
+        </View>
+      </View>
       <View style={styles.grid} onLayout={(event) => setMeasured(event.nativeEvent.layout.width)}>
         {gridWidth > 0 && Array.from({ length: 12 }, (_, month) => (
           <MiniMonth
@@ -145,18 +161,6 @@ export function YearCalendar({ width, year, entries, onPickMonth }: YearCalendar
           />
         ))}
       </View>
-      <View style={styles.legend}>
-        <Text variant="caption" color="textMuted">
-          {t('diary.year.less')}
-        </Text>
-        <View style={[styles.day, styles.legendDot]} />
-        <View style={[styles.day, styles.one, styles.legendDot]} />
-        <View style={[styles.day, styles.two, styles.legendDot]} />
-        <View style={[styles.day, styles.many, styles.legendDot]} />
-        <Text variant="caption" color="textMuted">
-          {t('diary.year.more')}
-        </Text>
-      </View>
     </View>
   );
 }
@@ -164,6 +168,15 @@ export function YearCalendar({ width, year, entries, onPickMonth }: YearCalendar
 const styles = themed(() => ({
   root: {
     gap: spacing.lg,
+  },
+  top: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  summary: {
+    flexShrink: 1,
   },
   grid: {
     flexDirection: 'row',

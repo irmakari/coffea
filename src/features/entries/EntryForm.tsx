@@ -4,11 +4,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Chip, Icon, KeyboardAvoider, Text, TextField, showAlert } from '@/components/ui';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { PlaceField } from '@/features/places/PlaceField';
+import { isHappeningNow } from '@/features/places/places';
 import { currencies } from '@/features/profile/currencies';
 import { currencyLabel, t } from '@/i18n';
 import { colors, sizes, spacing, themed } from '@/theme';
 
 import { DateField } from './DateField';
+import { FormCard } from './FormCard';
 import { useEntries } from './EntriesProvider';
 import { hiddenCafes, hideCafe } from './hiddenCafes';
 import { LogHero } from './LogHero';
@@ -23,6 +26,7 @@ import {
   servingSizes,
   shotCounts,
   takesMilk,
+  sharesPlace,
   takesShots,
   takesSize,
   takesTemperature,
@@ -48,6 +52,12 @@ type EntryFormProps = {
   // Told whenever the form starts or stops differing from what it opened
   // with, so the screen can ask before unsaved changes are thrown away.
   onDirtyChange?: (dirty: boolean) => void;
+  // Offers to keep the coffee as filled in so far as a fav, from a star
+  // beside its name; `isFav` fills the star in when it is one already.
+  onKeepAsFav?: (draft: EntryDraft) => void;
+  isFav?: (draft: EntryDraft) => boolean;
+  // Shown first among the types: the user's favs.
+  typeLead?: ReactNode;
 };
 
 const CAFE_SUGGESTIONS = 6;
@@ -128,6 +138,9 @@ export function EntryForm({
   heroTitle,
   aboveTabBar = false,
   onDirtyChange,
+  onKeepAsFav,
+  isFav,
+  typeLead,
 }: EntryFormProps) {
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
@@ -135,13 +148,21 @@ export function EntryForm({
   const { entries } = useEntries();
   // What the form opened with. A saved photo's link is renewed whenever the
   // journal reloads, so later values would look like a change that is not one.
-  const [initial] = useState(initialValues);
+  const [initial, setInitial] = useState(initialValues);
   const [draft, setDraft] = useState(initial);
   const [detailsOpen, setDetailsOpen] = useState(() => hasDetails(initialValues));
   const [moreOpen, setMoreOpen] = useState(false);
   const [currencyOpen, setCurrencyOpen] = useState(false);
 
   const update = (changes: Partial<EntryDraft>) => setDraft((current) => ({ ...current, ...changes }));
+  // A pin the phone filled in on its own counts as part of what the form
+  // opened with, so leaving it untouched asks nothing.
+  const updatePlace = (changes: Partial<EntryDraft>, byUser: boolean) => {
+    update(changes);
+    if (!byUser) setInitial((current) => ({ ...current, ...changes }));
+  };
+  // Only a new coffee being had now takes where the phone is.
+  const [autoFillPlace] = useState(() => initialValues.place === null && isHappeningNow(initialValues.consumedAt));
 
   // A picked photo starts uploading at once, while the rest is filled in.
   // One that is swapped out, removed or left unsaved is taken back down.
@@ -168,6 +189,15 @@ export function EntryForm({
   const typeName =
     draft.type === 'other' ? draft.customType : draft.type ? t(`coffeeTypes.${draft.type}`) : '';
   const name = draft.name.trim() || typeName;
+  // Picking a coffee writes its name in the name field, as a real value and
+  // not a faint placeholder. The name follows the coffee picked until one of
+  // its own is typed.
+  const chooseType = (changes: Pick<EntryDraft, 'type'> & Partial<Pick<EntryDraft, 'customType'>>) => {
+    const custom = changes.customType ?? draft.customType;
+    const nextName = changes.type === 'other' ? custom : changes.type ? t(`coffeeTypes.${changes.type}`) : '';
+    const followsType = draft.name.trim() === '' || draft.name === typeName;
+    update(followsType ? { ...changes, name: nextName } : changes);
+  };
   const drink = draft.type === 'other' ? draft.customType || draft.type : draft.type;
   const cafes = useMemo(() => entries.map((entry) => entry.cafe), [entries]);
   const [hidden, setHidden] = useState(hiddenCafes);
@@ -201,7 +231,18 @@ export function EntryForm({
         contentInsetAdjustmentBehavior={heroTitle ? 'never' : undefined}
       >
         {heroTitle ? (
-          <LogHero title={heroTitle} name={name} uri={draft.photoUri} drink={drink} onChange={changePhoto} />
+          <LogHero
+            title={heroTitle}
+            name={name}
+            uri={draft.photoUri}
+            drink={drink}
+            onChange={changePhoto}
+            star={
+              onKeepAsFav && draft.type
+                ? { on: isFav?.(draft) ?? false, onPress: () => onKeepAsFav({ ...draft, name }) }
+                : null
+            }
+          />
         ) : null}
         <View style={heroTitle ? styles.sheet : styles.fields}>
           {header}
@@ -222,6 +263,7 @@ export function EntryForm({
               {t('entry.type.label')}
             </Text>
             <View style={styles.chips}>
+              {typeLead}
               {coffeeTypes.map((type) =>
                 type === 'other' ? (
                   // Opens the longer list, and afterwards carries what was picked.
@@ -236,7 +278,7 @@ export function EntryForm({
                     key={type}
                     label={t(`coffeeTypes.${type}`)}
                     selected={draft.type === type}
-                    onPress={() => update({ type: draft.type === type ? null : type })}
+                    onPress={() => chooseType({ type: draft.type === type ? null : type })}
                   />
                 ),
               )}
@@ -261,20 +303,32 @@ export function EntryForm({
             </View>
           ) : null}
 
-          <DateField
-            label={t('entry.date.label')}
-            value={draft.consumedAt ? new Date(draft.consumedAt) : new Date()}
-            onChange={(date) => update({ consumedAt: date.toISOString() })}
-          />
+          <FormCard>
+            <DateField
+              label={t('entry.date.label')}
+              value={draft.consumedAt ? new Date(draft.consumedAt) : new Date()}
+              onChange={(date) => update({ consumedAt: date.toISOString() })}
+            />
+            <PlaceField
+              place={draft.place}
+              showOnMap={draft.showOnMap}
+              shareable={sharesPlace(draft.venue)}
+              autoFill={autoFillPlace}
+              onChange={updatePlace}
+            />
+          </FormCard>
 
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: detailsOpen }}
             onPress={() => setDetailsOpen((open) => !open)}
+            hitSlop={8}
             style={({ pressed }) => [styles.disclosure, pressed && styles.disclosurePressed]}
           >
-            <Text variant="bodyStrong">{t(detailsOpen ? 'entry.details.hide' : 'entry.details.show')}</Text>
-            <Icon name={detailsOpen ? 'minus' : 'plus'} size={20} color="textSecondary" />
+            <Icon name={detailsOpen ? 'minus' : 'plus'} size={18} color="textSecondary" />
+            <Text variant="bodyStrong" color="textSecondary">
+              {t(detailsOpen ? 'entry.details.hide' : 'entry.details.show')}
+            </Text>
           </Pressable>
 
           {detailsOpen ? (
@@ -392,13 +446,9 @@ export function EntryForm({
                 {error}
               </Text>
             ) : null}
-            {name === '' ? (
-              <Text variant="small" color="textSecondary" align="center">
-                {t('entry.saveHint')}
-              </Text>
-            ) : null}
             <Button
-              label={submitLabel}
+              // Says why it cannot be pressed yet, in place of a line above it.
+              label={name === '' ? t('entry.saveHint') : submitLabel}
               disabled={!canSave}
               loading={submitting}
               onPress={() => onSubmit({ ...draft, name })}
@@ -412,10 +462,10 @@ export function EntryForm({
         value={draft.type === 'other' ? draft.customType : ''}
         onDone={(customType) => {
           if (customType) {
-            update({ type: 'other', customType });
+            chooseType({ type: 'other', customType });
           } else if (draft.type === 'other') {
             // Left empty, the sheet takes back the coffee it had given.
-            update({ type: null, customType: '' });
+            chooseType({ type: null, customType: '' });
           }
           setMoreOpen(false);
         }}
@@ -451,13 +501,11 @@ const styles = themed(() => ({
     gap: spacing.sm,
   },
   disclosure: {
-    minHeight: sizes.control,
+    minHeight: sizes.touch,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: sizes.hairline,
-    borderBottomWidth: sizes.hairline,
-    borderColor: colors.border,
+    gap: spacing.sm,
+    alignSelf: 'flex-start',
   },
   disclosurePressed: {
     opacity: 0.6,

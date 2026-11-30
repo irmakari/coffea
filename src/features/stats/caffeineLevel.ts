@@ -72,3 +72,10 @@ export function caffeineLevel(entries: Entry[]): CaffeineLevel | null {
   }
   return { now: level, clearAt };
 }
+
+// The caffeine left at a given moment, from the coffees had by then. Used to
+// plan the lock screen widget's hours ahead, as the level falls.
+export function caffeineAt(entries: Entry[], time: number): number {
+  const left = levelAt(dosesOf(entries, time), time);
+  return left < TRACE_LEVEL ? 0 : Math.round(left);
+}

@@ -45,14 +45,23 @@ export async function signUp(
   email: string,
   password: string,
   displayName: string,
+  // Kept by the profile when still free once the account is made.
+  username: string,
 ): Promise<AuthResult<{ needsEmailConfirmation: boolean }>> {
   const { data, error } = await supabase.auth.signUp({
     email: email.trim(),
     password,
-    options: { data: { display_name: displayName.trim() } },
+    options: { data: { display_name: displayName.trim(), username } },
   });
   if (error) return { ok: false, message: describe(error) };
   return { ok: true, value: { needsEmailConfirmation: data.session === null } };
+}
+
+// Whether nobody has this username yet. Asked before there is an account,
+// while it is typed. Null when it could not be asked, as when offline.
+export async function isUsernameAvailable(username: string): Promise<boolean | null> {
+  const { data, error } = await supabase.rpc('username_available', { name: username });
+  return error ? null : data === true;
 }
 
 // A new account is confirmed with a code from its email rather than a link,

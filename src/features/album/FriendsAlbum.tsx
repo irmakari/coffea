@@ -82,6 +82,7 @@ export function ActivityRow({
           <Text style={styles.strong}>{personName(item.person)}</Text>
           {t('activity.collectedJoin')}
           <Text style={styles.strong}>{coffeeName(item.coffee)}</Text>
+          {t('activity.collectedAfter')}
         </Text>
         <Text variant="caption" color="textMuted">
           {activityWhen(item.collectedAt)} · {t('activity.progress', { count: item.collected })}

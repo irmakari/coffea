@@ -17,6 +17,7 @@ import {
   parsePrice,
   recognizeType,
   takesMilk,
+  sharesPlace,
   takesShots,
   takesSize,
   type Entry,
@@ -24,7 +25,7 @@ import {
 } from './types';
 
 const COLUMNS =
-  'id, coffee_name, coffee_type, milk, cafe_name, photo_path, photo_thumb_path, sticker_path, consumed_at, price, currency, rating, notes, is_favorite, size, shots, temperature, venue';
+  'id, coffee_name, coffee_type, milk, cafe_name, photo_path, photo_thumb_path, sticker_path, consumed_at, price, currency, rating, notes, is_favorite, size, shots, temperature, venue, latitude, longitude, place_district, place_city, place_country, show_on_map';
 
 type EntryRow = {
   id: string;
@@ -45,6 +46,12 @@ type EntryRow = {
   shots: number | null;
   temperature: string | null;
   venue: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  place_district: string | null;
+  place_city: string | null;
+  place_country: string | null;
+  show_on_map: boolean;
 };
 
 function toEntry(row: EntryRow, photoUrl: string | null): Entry {
@@ -69,12 +76,36 @@ function toEntry(row: EntryRow, photoUrl: string | null): Entry {
     shots: asShots(row.shots),
     temperature: asTemperature(row.temperature),
     venue: asVenue(row.venue),
+    place:
+      row.latitude === null || row.longitude === null
+        ? null
+        : {
+            latitude: row.latitude,
+            longitude: row.longitude,
+            district: row.place_district,
+            city: row.place_city,
+            country: row.place_country,
+          },
+    showOnMap: row.show_on_map,
   };
 }
 
 function blankToNull(value: string) {
   const trimmed = value.trim();
   return trimmed === '' ? null : trimmed;
+}
+
+// A coffee at home stays off friends' maps, whatever the switch said.
+function placeColumns(draft: EntryDraft) {
+  const place = draft.place;
+  return {
+    latitude: place?.latitude ?? null,
+    longitude: place?.longitude ?? null,
+    place_district: place?.district?.slice(0, 120) ?? null,
+    place_city: place?.city?.slice(0, 120) ?? null,
+    place_country: place?.country?.slice(0, 120) ?? null,
+    show_on_map: place !== null && draft.showOnMap && sharesPlace(draft.venue),
+  };
 }
 
 // The optional fields a draft maps onto. A predefined type is stored by its
@@ -99,6 +130,7 @@ function fieldsFromDraft(draft: EntryDraft) {
     shots: takesShots(draft.type) ? draft.shots : null,
     temperature: draft.temperature,
     venue: draft.venue,
+    ...placeColumns(draft),
     // Sharing with friends was taken out. Saving a coffee also takes back
     // one that was shared before.
     is_shared: false,

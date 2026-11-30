@@ -2,7 +2,7 @@
   "expo": {
     "name": "Coffea",
     "slug": "coffea",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -45,12 +45,49 @@
         }
       ],
       "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Coffea uses your location while you log a coffee, so it can pin where you had it on your coffee map."
+        }
+      ],
+      "expo-maps",
       "@react-native-community/datetimepicker",
       "expo-sharing",
       [
         "expo-notifications",
         {
           "color": "#D9BBA0"
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "widgets": [
+            {
+              "name": "CoffeaWidget",
+              "displayName": "Coffea",
+              "description": "Today's cups, your streak and your favs, a tap away.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ]
+              }
+            },
+            {
+              "name": "CoffeaLock",
+              "displayName": "Caffeine",
+              "description": "Your caffeine right now and when it is low enough for sleep.",
+              "ios": {
+                "supportedFamilies": [
+                  "accessoryCircular",
+                  "accessoryRectangular",
+                  "accessoryInline"
+                ]
+              }
+            }
+          ]
         }
       ]
     ],

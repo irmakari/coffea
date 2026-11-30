@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
-import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
+import Animated, { FadeInLeft, FadeInRight, ZoomIn } from 'react-native-reanimated';
 
 import { Avatar, BottomSheet, CupMark, Icon, SectionHeader, Text } from '@/components/ui';
 import { activityWhen, coffeeName } from '@/features/album/FriendsAlbum';
@@ -14,10 +14,21 @@ import { useSticker } from '@/features/entries/sticker';
 import { MAX_RATING } from '@/features/entries/types';
 import { useProfile } from '@/features/profile/ProfileProvider';
 import { formatDate, formatNumber, t } from '@/i18n';
+import { tapFeedback } from '@/lib/haptics';
 import { colors, contentColumn, fonts, radii, sizes, spacing, themed } from '@/theme';
 
 import { personName } from './friendsApi';
 import { fetchFriendsLog, groupLog, mergeLogs, ownLog, type LogGroup, type LoggedCoffee } from './friendsLogApi';
+import {
+  fetchReactions,
+  react,
+  reactionEmoji,
+  reactionKinds,
+  reactionLabel,
+  reactionSummary,
+  type Reaction,
+  type ReactionKind,
+} from './reactions';
 
 type Status = 'loading' | 'ready' | 'error';
 
@@ -63,7 +74,100 @@ export function useFriendsLog() {
       )
     : coffees;
 
-  return { coffees: all, groups: groupLog(all), status, reload, me };
+  const { reactions, toggleReaction } = useReactions(all);
+
+  return { coffees: all, groups: groupLog(all), status, reload, me, reactions, toggleReaction };
+}
+
+// The reactions on these coffees, asked for again whenever the list changes,
+// and a way to add or change the user's own.
+export function useReactions(coffees: { id: string }[]) {
+  const { session } = useAuth();
+  const { profile } = useProfile();
+  const me = session?.user.id;
+  // The reactions on everything in the list, asked for again whenever the
+  // list itself changes.
+  const [reactions, setReactions] = useState<Map<string, Reaction[]>>(new Map());
+  const ids = coffees.map((coffee) => coffee.id).join(',');
+  useEffect(() => {
+    if (!ids) return;
+    let current = true;
+    fetchReactions(ids.split(',')).then(
+      (loaded) => {
+        if (current) setReactions(loaded);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [ids]);
+
+  // Shown at once, and put back if the server says no.
+  const toggleReaction = useCallback(
+    async (coffee: LoggedCoffee, kind: ReactionKind) => {
+      if (!me) return;
+      const before = reactions.get(coffee.id) ?? [];
+      const mine = before.find((reaction) => reaction.userId === me);
+      const others = before.filter((reaction) => reaction.userId !== me);
+      const next =
+        mine?.kind === kind
+          ? others
+          : [
+              {
+                entryId: coffee.id,
+                userId: me,
+                username: profile.username,
+                displayName: profile.displayName,
+                kind,
+              },
+              ...others,
+            ];
+      const apply = (list: Reaction[]) => setReactions((map) => new Map(map).set(coffee.id, list));
+      apply(next);
+      tapFeedback();
+      try {
+        await react(coffee.id, kind);
+      } catch {
+        apply(before);
+      }
+    },
+    [me, reactions, profile.username, profile.displayName],
+  );
+
+  return { reactions, toggleReaction };
+}
+
+function dayOf(iso: string) {
+  const at = new Date(iso);
+  return `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`;
+}
+
+// The coffee a friend had on a day the user had the same: "you both had a
+// Flat White". Null on days with nothing in common.
+function twinOf(group: LogGroup, own: Map<string, Set<string>>): string | null {
+  for (const coffee of group.coffees) {
+    const kind = (coffee.type ?? coffee.name).trim().toLowerCase();
+    if (own.get(dayOf(coffee.consumedAt))?.has(kind)) return coffee.type ? coffeeName(coffee.type) : coffee.name;
+  }
+  return null;
+}
+
+// The reactions on some coffees, small, as they sit under a line.
+function ReactionPills({ reactions }: { reactions: Reaction[] }) {
+  const summary = reactionSummary(reactions);
+  if (summary.length === 0) return null;
+  return (
+    <View style={styles.pills}>
+      {summary.map(({ kind, count }) => (
+        <Animated.View key={kind} entering={ZoomIn.springify().damping(12)} style={styles.pill}>
+          <Text variant="caption">
+            {reactionEmoji[kind]} {formatNumber(count)}
+          </Text>
+        </Animated.View>
+      ))}
+    </View>
+  );
 }
 
 // "2 Turkish Coffee · Latte": what was drunk, the most-had first.
@@ -112,11 +216,15 @@ function GroupRow({
   group,
   own,
   last,
+  reactions,
+  twin,
   onPress,
 }: {
   group: LogGroup;
   own: boolean;
   last: boolean;
+  reactions: Reaction[];
+  twin: string | null;
   onPress: () => void;
 }) {
   const [latest] = group.coffees;
@@ -135,12 +243,21 @@ function GroupRow({
           <Text style={styles.strong}>{own ? t('feed.you') : name}</Text>
           {t('friendsLog.had')}
           <Text style={styles.strong}>{summary(group.coffees)}</Text>
+          {t(own ? 'friendsLog.hadAfterOwn' : 'friendsLog.hadAfter')}
         </Text>
         <View style={styles.meta}>
           <Text variant="caption" color="textMuted">
             {activityWhen(latest.consumedAt)} · {formatDate(latest.consumedAt, 'time')}
           </Text>
         </View>
+        {twin ? (
+          <View style={styles.twin}>
+            <Text variant="caption" color="text">
+              {t('reactions.twin', { name: twin })}
+            </Text>
+          </View>
+        ) : null}
+        <ReactionPills reactions={reactions} />
         {firsts.length > 0 ? (
           <View style={styles.badge}>
             <Text variant="caption" color="boardAccent">
@@ -178,22 +295,49 @@ function Stars({ rating, size }: { rating: number; size: number }) {
 }
 
 // One coffee among a day's, to pick for its details.
-function CoffeeItem({ coffee, onPress }: { coffee: LoggedCoffee; onPress: () => void }) {
+function CoffeeItem({
+  coffee,
+  reactions,
+  who,
+  onPress,
+}: {
+  coffee: LoggedCoffee;
+  reactions: Reaction[];
+  // Who had it, for a list mixing people; on the day, only the time.
+  who?: string;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [styles.item, pressed && styles.pressed]}
     >
-      <CoffeeMark coffee={coffee} size={52} />
+      <View>
+        <CoffeeMark coffee={coffee} size={52} />
+        {/* Whose it is, in the corner, the way the map pins it. */}
+        {who ? (
+          <View style={styles.itemFace}>
+            <Avatar
+              uri={coffee.person.avatarUrl}
+              cacheKey={coffee.person.avatarPath}
+              name={personName(coffee.person)}
+              size={20}
+            />
+          </View>
+        ) : null}
+      </View>
       <View style={styles.coffeeText}>
         <Text variant="bodyStrong" numberOfLines={1}>
           {coffee.name}
         </Text>
-        <Text variant="caption" color="textSecondary">
-          {formatDate(coffee.consumedAt, 'time')}
+        <Text variant="caption" color="textSecondary" numberOfLines={1}>
+          {who
+            ? `${who} · ${formatDate(coffee.consumedAt, 'dayShort')}`
+            : formatDate(coffee.consumedAt, 'time')}
         </Text>
         {coffee.rating ? <Stars rating={coffee.rating} size={12} /> : null}
+        <ReactionPills reactions={reactions} />
       </View>
       <Icon name="chevronRight" size={16} color="textMuted" />
     </Pressable>
@@ -201,7 +345,83 @@ function CoffeeItem({ coffee, onPress }: { coffee: LoggedCoffee; onPress: () => 
 }
 
 // One coffee as its owner filled it in: rating, how it was served, the note.
-function CoffeeDetails({ coffee, own }: { coffee: LoggedCoffee; own: boolean }) {
+// The row of reactions under a friend's coffee, the user's own one filled.
+function ReactionBar({
+  reactions,
+  me,
+  onReact,
+}: {
+  reactions: Reaction[];
+  me: string | undefined;
+  onReact: (kind: ReactionKind) => void;
+}) {
+  const mine = reactions.find((reaction) => reaction.userId === me)?.kind;
+  return (
+    <View style={styles.reactionBar} accessibilityRole="radiogroup">
+      {reactionKinds.map((kind) => {
+        const picked = mine === kind;
+        const count = reactions.filter((reaction) => reaction.kind === kind).length;
+        return (
+          <Pressable
+            key={kind}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: picked }}
+            accessibilityLabel={reactionLabel(kind)}
+            onPress={() => onReact(kind)}
+            style={({ pressed }) => [styles.reaction, picked && styles.reactionPicked, pressed && styles.pressed]}
+          >
+            {picked ? (
+              <Animated.Text entering={ZoomIn.springify().damping(8)} style={styles.reactionEmoji}>
+                {reactionEmoji[kind]}
+              </Animated.Text>
+            ) : (
+              <Text style={styles.reactionEmoji}>{reactionEmoji[kind]}</Text>
+            )}
+            <Text variant="caption" color={picked ? 'text' : 'textSecondary'} numberOfLines={1}>
+              {count > 0 ? `${reactionLabel(kind)} · ${formatNumber(count)}` : reactionLabel(kind)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// Who reacted to one of the user's own coffees, and how.
+function ReactionList({ reactions }: { reactions: Reaction[] }) {
+  return (
+    <View style={styles.note}>
+      <Text variant="label" color="textSecondary">
+        {t('reactions.title')}
+      </Text>
+      {reactions.length === 0 ? (
+        <Text color="textSecondary">{t('reactions.none')}</Text>
+      ) : (
+        reactions.map((reaction) => (
+          <Text key={reaction.userId}>
+            {reactionEmoji[reaction.kind]}{' '}
+            <Text style={styles.strong}>{personName({ username: reaction.username, displayName: reaction.displayName })}</Text>{' '}
+            {t(`reactions.said.${reaction.kind}`)}
+          </Text>
+        ))
+      )}
+    </View>
+  );
+}
+
+function CoffeeDetails({
+  coffee,
+  own,
+  reactions,
+  me,
+  onReact,
+}: {
+  coffee: LoggedCoffee;
+  own: boolean;
+  reactions: Reaction[];
+  me: string | undefined;
+  onReact: (kind: ReactionKind) => void;
+}) {
   const rows = servedAs(coffee);
   return (
     <View style={styles.details}>
@@ -253,29 +473,81 @@ function CoffeeDetails({ coffee, own }: { coffee: LoggedCoffee; own: boolean }) 
           <Text>{coffee.notes}</Text>
         </View>
       ) : null}
+
+      {own ? <ReactionList reactions={reactions} /> : <ReactionBar reactions={reactions} me={me} onReact={onReact} />}
     </View>
   );
 }
 
-// A friend's day: their coffees listed first, each opening on a tap, with a
-// way back to the list.
-function GroupSheet({
-  group,
+// Who had a coffee and when, with a way to their page when it is a friend.
+function PersonHead({
+  person,
+  at,
   own,
+  onLeave,
+}: {
+  person: LoggedCoffee['person'];
+  at: string;
+  own: boolean;
+  // Closes the sheet before going to the friend's page.
+  onLeave: () => void;
+}) {
+  const name = personName(person);
+  return (
+    <>
+      <Avatar uri={person.avatarUrl} cacheKey={person.avatarPath} name={name} size={36} />
+      <View style={styles.coffeeText}>
+        <Text variant="bodyStrong" numberOfLines={1}>
+          {own ? t('feed.you') : name}
+        </Text>
+        <Text variant="caption" color="textSecondary">
+          {formatDate(at, 'day')}
+        </Text>
+      </View>
+      {own ? null : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            onLeave();
+            router.push({ pathname: '/friends/[id]', params: { id: person.id } });
+          }}
+          hitSlop={spacing.sm}
+        >
+          <Text variant="label" color="textSecondary">
+            {t('friendsLog.profile')}
+          </Text>
+        </Pressable>
+      )}
+    </>
+  );
+}
+
+// Coffees listed first, each opening on a tap, with a way back to the list.
+// `head` sits beside the way back; `footer` under everything.
+export function CoffeesSheet({
+  visible,
+  head,
+  footer,
   coffees,
+  me,
+  reactions,
+  onReact,
+  showWho = false,
   onClose,
 }: {
-  group: LogGroup | null;
-  own: boolean;
+  visible: boolean;
+  head: ReactNode;
+  footer?: ReactNode;
   coffees: LoggedCoffee[];
+  me: string | undefined;
+  reactions: Map<string, Reaction[]>;
+  onReact: (coffee: LoggedCoffee, kind: ReactionKind) => void;
+  // Names who had each coffee, where the list holds more than one person's.
+  showWho?: boolean;
   onClose: () => void;
 }) {
-  const { profile } = useProfile();
   const [pickedId, setPickedId] = useState<string | null>(null);
-  // Read from the list, so a reload is shown.
-  const shown = group ? coffees.filter((coffee) => group.coffees.some((item) => item.id === coffee.id)) : [];
-  const picked = shown.find((coffee) => coffee.id === pickedId) ?? null;
-  const name = group ? personName(group.person) : '';
+  const picked = coffees.find((coffee) => coffee.id === pickedId) ?? null;
 
   const close = () => {
     setPickedId(null);
@@ -283,8 +555,8 @@ function GroupSheet({
   };
 
   return (
-    <BottomSheet visible={!!group} onClose={close}>
-      {group ? (
+    <BottomSheet visible={visible} onClose={close}>
+      {visible ? (
         <View style={[contentColumn, styles.sheet]}>
           <View style={styles.sheetHead}>
             {picked ? (
@@ -297,52 +569,84 @@ function GroupSheet({
                 <Icon name="chevronLeft" size={22} />
               </Pressable>
             ) : null}
-            <Avatar uri={group.person.avatarUrl} cacheKey={group.person.avatarPath} name={name} size={36} />
-            <View style={styles.coffeeText}>
-              <Text variant="bodyStrong" numberOfLines={1}>
-                {own ? t('feed.you') : name}
-              </Text>
-              <Text variant="caption" color="textSecondary">
-                {formatDate(group.coffees[0].consumedAt, 'day')}
-              </Text>
-            </View>
-            {own ? null : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  close();
-                  router.push({
-                    pathname: '/friends/[id]',
-                    params: { id: group.person.id },
-                  });
-                }}
-                hitSlop={spacing.sm}
-              >
-                <Text variant="label" color="textSecondary">
-                  {t('friendsLog.profile')}
-                </Text>
-              </Pressable>
+            {/* A coffee picked from a list of several people's says whose it is. */}
+            {picked && showWho ? (
+              <PersonHead person={picked.person} at={picked.consumedAt} own={picked.person.id === me} onLeave={close} />
+            ) : (
+              head
             )}
           </View>
 
           {picked ? (
             <Animated.View key={picked.id} entering={FadeInRight.duration(220)}>
-              <CoffeeDetails coffee={picked} own={own} />
+              <CoffeeDetails
+                coffee={picked}
+                own={picked.person.id === me}
+                reactions={reactions.get(picked.id) ?? []}
+                me={me}
+                onReact={(kind) => onReact(picked, kind)}
+              />
             </Animated.View>
           ) : (
             <Animated.View entering={FadeInLeft.duration(220)}>
-              {shown.map((coffee) => (
-                <CoffeeItem key={coffee.id} coffee={coffee} onPress={() => setPickedId(coffee.id)} />
+              {coffees.map((coffee) => (
+                <CoffeeItem
+                  key={coffee.id}
+                  coffee={coffee}
+                  reactions={reactions.get(coffee.id) ?? []}
+                  who={showWho ? (coffee.person.id === me ? t('feed.you') : personName(coffee.person)) : undefined}
+                  onPress={() => setPickedId(coffee.id)}
+                />
               ))}
             </Animated.View>
           )}
 
-          <Text variant="caption" color="textMuted">
-            {own ? t(profile.shareLogs ? 'friendsLog.share.on' : 'friendsLog.share.off') : t('friendCoffee.privacy')}
-          </Text>
+          {footer}
         </View>
       ) : null}
     </BottomSheet>
+  );
+}
+
+// A friend's day: their coffees, under who had them and when.
+function GroupSheet({
+  group,
+  own,
+  coffees,
+  reactions,
+  me,
+  onReact,
+  onClose,
+}: {
+  group: LogGroup | null;
+  own: boolean;
+  coffees: LoggedCoffee[];
+  reactions: Map<string, Reaction[]>;
+  me: string | undefined;
+  onReact: (coffee: LoggedCoffee, kind: ReactionKind) => void;
+  onClose: () => void;
+}) {
+  const { profile } = useProfile();
+  // Read from the list, so a reload is shown.
+  const shown = group ? coffees.filter((coffee) => group.coffees.some((item) => item.id === coffee.id)) : [];
+
+  return (
+    <CoffeesSheet
+      visible={!!group}
+      coffees={shown}
+      me={me}
+      reactions={reactions}
+      onReact={onReact}
+      onClose={onClose}
+      head={
+        group ? <PersonHead person={group.person} at={group.coffees[0].consumedAt} own={own} onLeave={onClose} /> : null
+      }
+      footer={
+        <Text variant="caption" color="textMuted">
+          {own ? t(profile.shareLogs ? 'friendsLog.share.on' : 'friendsLog.share.off') : t('friendCoffee.privacy')}
+        </Text>
+      }
+    />
   );
 }
 
@@ -352,13 +656,26 @@ export function FriendsLogList({
   groups,
   coffees,
   me,
+  reactions,
+  onReact,
 }: {
   groups: LogGroup[];
   coffees: LoggedCoffee[];
   // The user's id, so their own lines are drawn as theirs.
   me: string | undefined;
+  reactions: Map<string, Reaction[]>;
+  onReact: (coffee: LoggedCoffee, kind: ReactionKind) => void;
 }) {
   const [openedKey, setOpenedKey] = useState<string | null>(null);
+  // What the user had on each day, to spot a friend having the same.
+  const ownByDay = new Map<string, Set<string>>();
+  for (const coffee of coffees) {
+    if (coffee.person.id !== me) continue;
+    const day = dayOf(coffee.consumedAt);
+    const kinds = ownByDay.get(day) ?? new Set<string>();
+    kinds.add((coffee.type ?? coffee.name).trim().toLowerCase());
+    ownByDay.set(day, kinds);
+  }
   // Looked up afresh, so a group gone after a reload closes its sheet.
   const opened = groups.find((group) => group.key === openedKey) ?? null;
 
@@ -374,6 +691,8 @@ export function FriendsLogList({
             group={group}
             own={group.person.id === me}
             last={index === groups.length - 1}
+            reactions={group.coffees.flatMap((coffee) => reactions.get(coffee.id) ?? [])}
+            twin={group.person.id === me ? null : twinOf(group, ownByDay)}
             onPress={() => setOpenedKey(group.key)}
           />
         ))
@@ -382,6 +701,9 @@ export function FriendsLogList({
         group={opened}
         own={!!opened && opened.person.id === me}
         coffees={coffees}
+        reactions={reactions}
+        me={me}
+        onReact={onReact}
         onClose={() => setOpenedKey(null)}
       />
     </View>
@@ -440,6 +762,15 @@ const styles = themed(() => ({
     alignItems: 'center',
     gap: spacing.md,
   },
+  itemFace: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    // The sheet's own colour, so the face looks cut out of the cup.
+    borderColor: colors.surface,
+  },
   item: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -481,5 +812,48 @@ const styles = themed(() => ({
   stars: {
     flexDirection: 'row',
     gap: 2,
+  },
+  pills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  pill: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: sizes.hairline,
+    borderColor: colors.border,
+  },
+  twin: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.xs,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    backgroundColor: colors.highlight,
+  },
+  reactionBar: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  reaction: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.control,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+  },
+  reactionPicked: {
+    borderColor: colors.accent,
+    backgroundColor: colors.highlight,
+  },
+  reactionEmoji: {
+    fontSize: 24,
+    lineHeight: 30,
   },
 }));

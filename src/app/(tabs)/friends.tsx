@@ -45,10 +45,16 @@ export default function FriendsScreen() {
           <View style={styles.title}>
             <ScreenHeader title={t('feed.title')} />
           </View>
+          {/* Adding a friend is on the friends page, beside the requests. */}
           <View style={styles.headerActions}>
-            <IconButton plain icon="addFriend" label={t('friends.add')} onPress={() => router.push('/friends/add')} />
+            <IconButton plain icon="map" label={t('coffeeMap.open')} onPress={() => router.push('/map')} />
             <View>
-              <IconButton plain icon="friends" label={t('feed.manage')} onPress={() => router.push('/friends/manage')} />
+              <IconButton
+                plain
+                icon="friends"
+                label={t('feed.manage')}
+                onPress={() => router.push('/friends/manage')}
+              />
               {incoming.length > 0 ? <View style={styles.badge} pointerEvents="none" /> : null}
             </View>
           </View>
@@ -74,7 +80,9 @@ export default function FriendsScreen() {
           <EmptyState
             title={t('friends.needsUsername.title')}
             body={t('friends.needsUsername.body')}
-            action={<Button label={t('friends.needsUsername.action')} onPress={() => router.push('/settings/username')} />}
+            action={
+              <Button label={t('friends.needsUsername.action')} onPress={() => router.push('/settings/username')} />
+            }
           />
         ) : friends.length === 0 ? (
           <EmptyState
@@ -94,7 +102,13 @@ export default function FriendsScreen() {
             {/* Every coffee friends log, once the server offers it; until then
                 only their album firsts. */}
             {log.status === 'ready' ? (
-              <FriendsLogList groups={log.groups} coffees={log.coffees} me={log.me} />
+              <FriendsLogList
+                groups={log.groups}
+                coffees={log.coffees}
+                me={log.me}
+                reactions={log.reactions}
+                onReact={log.toggleReaction}
+              />
             ) : log.status === 'loading' ? null : album.status === 'ready' ? (
               <ActivityList items={album.activity} />
             ) : album.status === 'error' ? (

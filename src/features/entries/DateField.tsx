@@ -3,8 +3,10 @@ import { useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
 import { Icon, Text } from '@/components/ui';
-import { formatDate, t } from '@/i18n';
+import { currentLocale, formatDate, t } from '@/i18n';
 import { colors, isDarkTheme, radii, sizes, spacing, themed } from '@/theme';
+
+import { FormRow } from './FormCard';
 
 type DateFieldProps = {
   label: string;
@@ -27,12 +29,15 @@ function dayName(day: Date, today: Date) {
   return formatDate(day, day.getFullYear() === today.getFullYear() ? 'day' : 'short');
 }
 
-// Most coffees are logged the day they are drunk or soon after, so the last
-// few days are one tap each and the time sits beside them. A coffee can be
+// Most coffees are logged the day they are drunk or soon after, so once
+// opened the last few days are one tap each and the time sits under them. A coffee can be
 // backdated but not logged in the future.
 export function DateField({ label, value, onChange }: DateFieldProps) {
   // iOS opens its pickers in place, under the row; Android uses dialogs.
   const [open, setOpen] = useState<'day' | 'time' | null>(null);
+  // Most coffees are had now, so the days and the time stay folded away
+  // behind the row until asked for.
+  const [expanded, setExpanded] = useState(false);
 
   const today = new Date();
   const recent = Array.from(
@@ -68,91 +73,101 @@ export function DateField({ label, value, onChange }: DateFieldProps) {
   };
 
   return (
-    <View style={styles.field}>
-      <Text variant="label" color="textSecondary">
-        {label}
-      </Text>
+    <View>
+      <FormRow
+        icon="calendar"
+        label={label}
+        value={`${dayName(value, today)}, ${formatDate(value, 'time')}`}
+        accessibilityState={{ expanded }}
+        onPress={() => {
+          setOpen(null);
+          setExpanded((current) => !current);
+        }}
+        trailing={<Icon name={expanded ? 'minus' : 'chevronRight'} size={18} color="textMuted" />}
+      />
 
-      <View style={styles.days}>
-        {recent.map((day) => {
-          const selected = sameDay(day, value);
-          return (
+      {expanded ? (
+        <View style={styles.more}>
+          <View style={styles.days}>
+            {recent.map((day) => {
+              const selected = sameDay(day, value);
+              return (
+                <Pressable
+                  key={day.getTime()}
+                  accessibilityRole="button"
+                  accessibilityLabel={dayName(day, today)}
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    setOpen(null);
+                    pickDay(day);
+                  }}
+                  style={styles.day}
+                >
+                  <Text variant="caption" color={sameDay(day, today) ? 'text' : 'textMuted'}>
+                    {formatDate(day, 'weekdayInitial')}
+                  </Text>
+                  <View style={[styles.mark, selected && styles.markSelected]}>
+                    <Text variant="label" color={selected ? 'textOnAccent' : 'text'} maxFontSizeMultiplier={1.1}>
+                      {day.getDate()}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
             <Pressable
-              key={day.getTime()}
               accessibilityRole="button"
-              accessibilityLabel={dayName(day, today)}
-              accessibilityState={{ selected }}
-              onPress={() => {
-                setOpen(null);
-                pickDay(day);
-              }}
+              accessibilityLabel={t('entry.date.earlier')}
+              accessibilityState={{ selected: earlier, expanded: open === 'day' }}
+              onPress={() => choose('day')}
               style={styles.day}
             >
-              <Text variant="caption" color={sameDay(day, today) ? 'text' : 'textMuted'}>
-                {formatDate(day, 'weekdayInitial')}
-              </Text>
-              <View style={[styles.mark, selected && styles.markSelected]}>
-                <Text variant="label" color={selected ? 'textOnAccent' : 'text'} maxFontSizeMultiplier={1.1}>
-                  {day.getDate()}
-                </Text>
+              {/* Keeps the calendar level with the days beside it. */}
+              <Text variant="caption"> </Text>
+              <View style={[styles.mark, earlier && styles.markSelected]}>
+                <Icon name="calendar" size={18} color={earlier ? 'textOnAccent' : 'text'} />
               </View>
             </Pressable>
-          );
-        })}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('entry.date.earlier')}
-          accessibilityState={{ selected: earlier, expanded: open === 'day' }}
-          onPress={() => choose('day')}
-          style={styles.day}
-        >
-          {/* Keeps the calendar level with the days beside it. */}
-          <Text variant="caption"> </Text>
-          <View style={[styles.mark, earlier && styles.markSelected]}>
-            <Icon name="calendar" size={18} color={earlier ? 'textOnAccent' : 'text'} />
           </View>
-        </Pressable>
-      </View>
 
-      <View style={styles.summary}>
-        <Text variant="bodyStrong" numberOfLines={1} style={styles.summaryDay}>
-          {dayName(value, today)}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('entry.date.time')}
-          accessibilityValue={{ text: formatDate(value, 'time') }}
-          accessibilityState={{ expanded: open === 'time' }}
-          onPress={() => choose('time')}
-          style={({ pressed }) => [styles.time, (pressed || open === 'time') && styles.timeActive]}
-        >
-          <Text variant="label">{formatDate(value, 'time')}</Text>
-        </Pressable>
-      </View>
+          <View style={styles.summary}>
+            <Text variant="small" color="textSecondary">
+              {t('entry.date.time')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('entry.date.time')}
+              accessibilityValue={{ text: formatDate(value, 'time') }}
+              accessibilityState={{ expanded: open === 'time' }}
+              onPress={() => choose('time')}
+              style={({ pressed }) => [styles.time, (pressed || open === 'time') && styles.timeActive]}
+            >
+              <Text variant="label">{formatDate(value, 'time')}</Text>
+            </Pressable>
+          </View>
 
-      {open === 'day' ? (
-        <View style={styles.picker}>
-          <DateTimePicker
-            value={value}
-            mode="date"
-            display="inline"
-            maximumDate={today}
-            accentColor={colors.accent}
-            themeVariant={isDarkTheme() ? "dark" : "light"}
-            onValueChange={(_event, day) => pickDay(day)}
-          />
-        </View>
-      ) : null}
-      {open === 'time' ? (
-        <View style={styles.picker}>
-          <DateTimePicker
-            value={value}
-            mode="time"
-            display="spinner"
-            textColor={colors.text}
-            themeVariant={isDarkTheme() ? "dark" : "light"}
-            onValueChange={(_event, time) => pickTime(time)}
-          />
+          {open === 'day' ? (
+            <DateTimePicker
+              value={value}
+              mode="date"
+              display="inline"
+              maximumDate={today}
+              accentColor={colors.accent}
+              themeVariant={isDarkTheme() ? 'dark' : 'light'}
+              locale={currentLocale()}
+              onValueChange={(_event, day) => pickDay(day)}
+            />
+          ) : null}
+          {open === 'time' ? (
+            <DateTimePicker
+              value={value}
+              mode="time"
+              display="spinner"
+              textColor={colors.text}
+              themeVariant={isDarkTheme() ? 'dark' : 'light'}
+              locale={currentLocale()}
+              onValueChange={(_event, time) => pickTime(time)}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -160,8 +175,9 @@ export function DateField({ label, value, onChange }: DateFieldProps) {
 }
 
 const styles = themed(() => ({
-  field: {
+  more: {
     gap: spacing.md,
+    paddingBottom: spacing.lg,
   },
   days: {
     flexDirection: 'row',
@@ -171,11 +187,12 @@ const styles = themed(() => ({
     alignItems: 'center',
     gap: spacing.xs,
   },
+  // On the white card, so the days sit on the page's cream.
   mark: {
     width: sizes.chip,
     height: sizes.chip,
     borderRadius: radii.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.sheet,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -189,23 +206,14 @@ const styles = themed(() => ({
     justifyContent: 'space-between',
     gap: spacing.lg,
   },
-  summaryDay: {
-    flexShrink: 1,
-  },
   time: {
     minHeight: sizes.chip,
     paddingHorizontal: spacing.lg,
     borderRadius: radii.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.sheet,
     justifyContent: 'center',
   },
   timeActive: {
     backgroundColor: colors.surfacePressed,
-  },
-  picker: {
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.frame,
-    backgroundColor: colors.surface,
-    overflow: 'hidden',
   },
 }));

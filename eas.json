@@ -24,7 +24,8 @@
   "submit": {
     "production": {
       "ios": {
-        "appName": "Coffea: Coffee Journal"
+        "appName": "Coffea: Coffee Journal",
+        "ascAppId": "6822676013"
       }
     }
   }

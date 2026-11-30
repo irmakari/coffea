@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
-import { Screen } from '@/components/ui';
+import { Screen, showAlert } from '@/components/ui';
 import { useEntries } from '@/features/entries/EntriesProvider';
 import { EntryForm } from '@/features/entries/EntryForm';
 import { isLogDraftDirty, setLogDraftDirty } from '@/features/entries/logDraft';
@@ -15,6 +15,11 @@ import { celebrate } from '@/features/celebrate/Celebration';
 import { computeStreak } from '@/features/stats/stats';
 import { useHeroStatusBar } from '@/features/theme/theme';
 import { formatNumber, t } from '@/i18n';
+import { FavChips } from '@/features/favs/FavChips';
+import { draftFromFav, favsForNow, recipeFromDraft, recipeKey, recipeLine, suggestedFav, type Fav } from '@/features/favs/favs';
+import { FavSheet, type FavSheetTarget } from '@/features/favs/FavSheet';
+import { useFavs } from '@/features/favs/FavsProvider';
+import { askForLocation, currentPlace, isHappeningNow, locationUnasked } from '@/features/places/places';
 
 // A form that already knows what is being drunk, named after it so that it
 // can be saved as it stands.
@@ -70,6 +75,47 @@ export default function LogCoffeeScreen() {
   const [spent, setSpent] = useState<string | null>(null);
   const started = !!at && at !== spent;
 
+  const { favs, dismissed, dismiss } = useFavs();
+  // The fav the form was last filled in from, and when, so picking the same
+  // one again fills it in afresh.
+  const [picked, setPicked] = useState<{ fav: Fav; at: number } | null>(null);
+  const [favSheet, setFavSheet] = useState<FavSheetTarget | null>(null);
+  const shownFavs = useMemo(() => favsForNow(favs, entries), [favs, entries]);
+  const suggestion = useMemo(() => suggestedFav(favs, entries, dismissed), [favs, entries, dismissed]);
+
+  // The fav a coffee as filled in already is, by what it is and how it is served.
+  const favOf = (draft: EntryDraft) => {
+    const key = recipeKey(recipeFromDraft(draft, draft.name));
+    return favs.find((fav) => recipeKey(fav) === key);
+  };
+
+  // Held, a fav offers to be logged there and then, or to be changed.
+  const holdFav = (fav: Fav) =>
+    showAlert(fav.title, recipeLine(fav) || undefined, [
+      {
+        text: t('favs.logNowShort'),
+        // Logged without the form, so it takes where the phone is itself.
+        onPress: async () => save({ ...draftFromFav(fav, profile.preferredCurrency), place: await currentPlace() }),
+      },
+      { text: t('favs.edit'), onPress: () => setFavSheet({ kind: 'edit', fav }) },
+      { text: t('common.cancel'), style: 'cancel' },
+    ]);
+
+  const pickFav = (fav: Fav) => {
+    const fill = () => {
+      setPicked({ fav, at: Date.now() });
+      setFormKey((key) => key + 1);
+    };
+    if (!isLogDraftDirty()) {
+      fill();
+      return;
+    }
+    showAlert(t('quickLog.replace.title'), t('quickLog.replace.body'), [
+      { text: t('common.discard.keep'), style: 'cancel' },
+      { text: t('quickLog.replace.confirm'), style: 'destructive', onPress: fill },
+    ]);
+  };
+
   // A start that was walked away from untouched is spent too. Otherwise the
   // next coffee logged here would quietly carry its day.
   useFocusEffect(
@@ -87,12 +133,19 @@ export default function LogCoffeeScreen() {
   if (started && drink) initialValues = draftOf(drink, profile.preferredCurrency);
   if (started && day) initialValues = onDay(initialValues, day);
   if (started && name) initialValues = { ...initialValues, name, cafe: cafe ?? '' };
+  if (picked) initialValues = draftFromFav(picked.fav, profile.preferredCurrency);
 
   const save = async (draft: EntryDraft) => {
+    if (submitting) return;
     setError(null);
     setSubmitting(true);
     try {
       const before = computeStreak(entries);
+      // The form fills the pin in only once the app may use the location, so
+      // on a fresh install the first coffee had now asks for it here.
+      if (draft.place === null && isHappeningNow(draft.consumedAt) && (await locationUnasked())) {
+        if (await askForLocation()) draft = { ...draft, place: await currentPlace() };
+      }
       const created = await add(draft);
       successFeedback();
       const after = [created, ...entries];
@@ -113,6 +166,7 @@ export default function LogCoffeeScreen() {
         celebrate({ drink: created.type, title: t('celebrate.logged'), line });
       }
       setSpent(at ?? null);
+      setPicked(null);
       setFormKey((key) => key + 1);
       // The saved coffee is shown as it now stands in the journal, which a
       // backdated one would not be at the top of the home tab. Home goes
@@ -132,7 +186,28 @@ export default function LogCoffeeScreen() {
     // The form's tan header runs up behind the status bar.
     <Screen padded={false} edges={[]}>
       <EntryForm
-        key={`${formKey}:${at ?? ''}`}
+        key={`${formKey}:${at ?? ''}:${picked?.at ?? ''}`}
+        typeLead={
+          <FavChips
+            favs={shownFavs}
+            pickedId={picked?.fav.id ?? null}
+            suggestion={suggestion}
+            onPick={pickFav}
+            onHold={holdFav}
+            onKeepSuggestion={(recipe) => setFavSheet({ kind: 'new', recipe })}
+            onDismissSuggestion={dismiss}
+          />
+        }
+        isFav={(draft) => favOf(draft) !== undefined}
+        onKeepAsFav={(draft) => {
+          // The star on a coffee that is a fav already opens that fav.
+          const kept = favOf(draft);
+          setFavSheet(
+            kept
+              ? { kind: 'edit', fav: kept }
+              : { kind: 'new', recipe: recipeFromDraft(draft, draft.name), replaces: picked?.fav ?? null },
+          );
+        }}
         heroTitle={t('entry.newTitle')}
         initialValues={initialValues}
         submitLabel={t('entry.save')}
@@ -142,6 +217,7 @@ export default function LogCoffeeScreen() {
         aboveTabBar
         onDirtyChange={setLogDraftDirty}
       />
+      <FavSheet target={favSheet} onClose={() => setFavSheet(null)} />
     </Screen>
   );
 }

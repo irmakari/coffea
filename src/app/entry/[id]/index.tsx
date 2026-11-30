@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -25,16 +25,17 @@ import { isMilkType, MAX_RATING, type Entry } from '@/features/entries/types';
 import { startLog } from '@/features/entries/logDraft';
 import { showActions } from '@/features/friends/actions';
 import { FortuneCard } from '@/features/fortune/FortuneCard';
+import { PlaceMap } from '@/features/map/PlaceMap';
 import { useHeroStatusBar } from '@/features/theme/theme';
 import { caffeineOf } from '@/features/stats/caffeine';
 import { formatCurrency, formatDate, formatNumber, t } from '@/i18n';
 import { tapFeedback } from '@/lib/haptics';
-import { colors, contentColumn, sizes, spacing, themed } from '@/theme';
+import { colors, contentColumn, radii, sizes, spacing, themed } from '@/theme';
 
 const VISUAL = 184;
 // How much of the coffee stands on the tan; the rest reaches down over the
 // sheet, so the header stays short and the coffee large.
-const ABOVE = 56;
+const ABOVE = 100;
 const OVERHANG = VISUAL - ABOVE;
 
 // A bare icon on the tan header, with a full-size touch area.
@@ -155,9 +156,7 @@ export default function EntryScreen() {
     milk,
     entry.size ? t(`entry.size.${entry.size}`) : null,
     entry.temperature ? t(`entry.temperature.${entry.temperature}`) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter((part): part is string => !!part);
   const where = [entry.venue ? t(`entry.venue.${entry.venue}`) : null, entry.cafe].filter(Boolean).join(' · ');
   const caffeine = [
     t('entry.caffeine.value', { mg: formatNumber(caffeineOf(entry)) }),
@@ -224,6 +223,9 @@ export default function EntryScreen() {
   ];
   if (where) {
     sections.push({ key: 'where', label: t('entry.venue.label'), body: <Text variant="subheading">{where}</Text> });
+  }
+  if (entry.place) {
+    sections.push({ key: 'place', label: t('place.label'), body: <PlaceMap place={entry.place} title={entry.name} /> });
   }
   sections.push({ key: 'caffeine', label: t('entry.caffeine.label'), body: <Text variant="subheading">{caffeine}</Text> });
   if (entry.rating) {
@@ -293,7 +295,18 @@ export default function EntryScreen() {
             </Text>
             <View style={styles.heroBody}>
               <View style={styles.heroText}>
-                {kind ? <Text color="heroTextSecondary">{kind}</Text> : null}
+                {kind.length ? (
+                  <View style={styles.tags} accessible accessibilityLabel={kind.join(', ')}>
+                    {kind.map((part) => (
+                      <View key={part} style={styles.tag}>
+                        <View style={styles.tagFill} />
+                        <Text variant="label" color="heroText">
+                          {part}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
                 {price ? (
                   <Text variant="heading" color="heroText" style={styles.price}>
                     {price}
@@ -382,6 +395,26 @@ const styles = themed(() => ({
     gap: spacing.xs,
     paddingBottom: spacing.lg,
   },
+  // The kind as small pills, so it wraps by whole words beside the coffee
+  // rather than breaking a line after a dot.
+  tags: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs + 2,
+    marginTop: spacing.xs,
+  },
+  tag: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 1,
+    borderRadius: radii.pill,
+    overflow: 'hidden',
+  },
+  // A faint wash of the header's ink, so the pill reads on any theme's tan.
+  tagFill: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: colors.heroText,
+    opacity: 0.08,
+  },
   price: {
     marginTop: spacing.sm,
   },
@@ -422,7 +455,7 @@ const styles = themed(() => ({
   },
   // Starts below the coffee reaching down onto the sheet.
   sheetInner: {
-    paddingTop: OVERHANG - spacing.xl + spacing.sm,
+    paddingTop: OVERHANG - spacing.xl - spacing.sm,
   },
   section: {
     gap: spacing.xs,
