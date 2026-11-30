@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { CupMark, Icon } from '@/components/ui';
 import { typeAndCafe } from '@/features/entries/display';
+import { useSticker } from '@/features/entries/sticker';
 import type { Entry } from '@/features/entries/types';
 import { formatDate, t } from '@/i18n';
 import { fonts, palette, type ColorName } from '@/theme';
@@ -61,6 +62,7 @@ export function ShareCard({ entry, template, width, ref }: ShareCardProps) {
   const subtitle = typeAndCafe(entry);
   const centered = template === 'frame';
   const fullBleed = template === 'espresso';
+  const sticker = useSticker(entry.photoUrl, entry.photoPath);
 
   const photo = (
     <View
@@ -73,7 +75,16 @@ export function ShareCard({ entry, template, width, ref }: ShareCardProps) {
         },
       ]}
     >
-      {entry.photoUrl ? (
+      {/* The sticker stands on the panel; the photo fills it only while the
+          sticker is cut, or where none can be. */}
+      {sticker ? (
+        <Image
+          source={{ uri: sticker }}
+          contentFit="contain"
+          transition={200}
+          style={[StyleSheet.absoluteFill, { margin: 22 * u }]}
+        />
+      ) : entry.photoUrl ? (
         <Image
           source={entry.photoPath ? { uri: entry.photoUrl, cacheKey: entry.photoPath } : { uri: entry.photoUrl }}
           contentFit="cover"

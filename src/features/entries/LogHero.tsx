@@ -1,7 +1,7 @@
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CupMark, Text } from '@/components/ui';
+import { CupMark, Icon, Text } from '@/components/ui';
 import { t } from '@/i18n';
 import { colors, spacing, themed } from '@/theme';
 
@@ -20,12 +20,15 @@ type LogHeroProps = {
   uri: string | null;
   onChange: (uri: string | null) => void;
   drink?: string | null;
+  // A star beside the name that keeps the coffee as a fav; filled when the
+  // coffee as filled in is one already.
+  star?: { on: boolean; onPress: () => void } | null;
 };
 
 // The top of the log screen: the title on tan, and the cup sitting in the
 // middle where the sheet meets it. The cup turns into the chosen drink, and
 // a tap on it adds a photo to take its place.
-export function LogHero({ title, name, uri, onChange, drink }: LogHeroProps) {
+export function LogHero({ title, name, uri, onChange, drink, star }: LogHeroProps) {
   const insets = useSafeAreaInsets();
   const { busy, failure, choose } = usePhotoPicker(uri, onChange);
   const sticker = useSticker(uri, null);
@@ -62,9 +65,28 @@ export function LogHero({ title, name, uri, onChange, drink }: LogHeroProps) {
         {/* Both lines are always there, so the form does not jump under the
             finger as a type is picked or a photo is added. */}
         <View style={styles.caption}>
-          <Text variant="heading" align="center" numberOfLines={1} color={name ? 'text' : 'textMuted'}>
-            {name || t('entry.hero.untitled')}
-          </Text>
+          <View style={styles.nameRow}>
+            <Text
+              variant="heading"
+              align="center"
+              numberOfLines={1}
+              color={name ? 'text' : 'textMuted'}
+              style={styles.name}
+            >
+              {name || t('entry.hero.untitled')}
+            </Text>
+            {star ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t(star.on ? 'favs.starOn' : 'favs.starOff')}
+                onPress={star.onPress}
+                hitSlop={spacing.md}
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                <Icon name="star" size={22} filled={star.on} color={star.on ? 'text' : 'textSecondary'} />
+              </Pressable>
+            ) : null}
+          </View>
           {failure ? (
             <Text variant="small" color="danger" align="center" accessibilityLiveRegion="polite">
               {t(failure)}
@@ -145,6 +167,16 @@ const styles = themed(() => ({
     alignSelf: 'stretch',
     alignItems: 'center',
     gap: spacing.xs,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    maxWidth: '100%',
+  },
+  name: {
+    flexShrink: 1,
   },
   removeLink: {
     alignSelf: 'center',

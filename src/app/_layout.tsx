@@ -10,12 +10,16 @@ import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
 import { NewCardHost } from '@/features/album/NewCardReveal';
 import { CelebrationHost } from '@/features/celebrate/Celebration';
 import { BucketListProvider } from '@/features/bucketList/BucketListProvider';
+import { FavsProvider } from '@/features/favs/FavsProvider';
 import { EntriesProvider } from '@/features/entries/EntriesProvider';
 import { FriendsProvider } from '@/features/friends/FriendsProvider';
 import { useStickerSharing } from '@/features/friends/stickerSharing';
 import { ProfileProvider } from '@/features/profile/ProfileProvider';
-import { setUpNotifications, useStreakReminders } from '@/features/reminders/streakReminder';
+import { useReceiptReminders } from '@/features/receipt/receiptReminder';
+import { useWidgets } from '@/features/widgets/widgets';
+import { setUpNotifications, useReminderSettings, useStreakReminders } from '@/features/reminders/streakReminder';
 import { useTheme } from '@/features/theme/theme';
+import { useLanguage } from '@/i18n';
 import { colors, fontAssets, isDarkTheme } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -35,7 +39,9 @@ export default function RootLayout() {
         <BucketListProvider>
           <ProfileProvider>
             <FriendsProvider>
-              <RootNavigator />
+              <FavsProvider>
+                <RootNavigator />
+              </FavsProvider>
             </FriendsProvider>
           </ProfileProvider>
         </BucketListProvider>
@@ -49,8 +55,12 @@ function RootNavigator() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   const { session, loading } = useAuth();
   const theme = useTheme();
+  const language = useLanguage();
+  const reminder = useReminderSettings();
   useStreakReminders(session !== null);
+  useReceiptReminders(session !== null, reminder.enabled);
   useStickerSharing();
+  useWidgets(session !== null);
   // The splash screen stays up until we know which side of sign-in to show.
   const ready = (fontsLoaded || !!fontError) && !loading;
 
@@ -63,8 +73,9 @@ function RootNavigator() {
   const signedIn = session !== null;
 
   return (
-    // Styles are read as screens draw, so a new theme redraws every screen.
-    <Fragment key={theme}>
+    // Styles and words are read as screens draw, so a new theme or language
+    // redraws every screen.
+    <Fragment key={`${theme}:${language}`}>
       <StatusBar style={isDarkTheme() ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         <Stack.Protected guard={signedIn}>
@@ -78,10 +89,15 @@ function RootNavigator() {
           <Stack.Screen name="leaderboard" />
           <Stack.Screen name="wheel" />
           <Stack.Screen name="year" />
+          <Stack.Screen name="receipt" options={{ presentation: 'modal' }} />
           <Stack.Screen name="search" />
+          <Stack.Screen name="place" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="map" />
           <Stack.Screen name="settings/currency" />
           <Stack.Screen name="settings/cup" />
+          <Stack.Screen name="settings/arc" />
           <Stack.Screen name="settings/theme" />
+          <Stack.Screen name="settings/language" />
           <Stack.Screen name="settings/reminder" />
           <Stack.Screen name="settings/favorite" />
           <Stack.Screen name="settings/name" options={{ presentation: 'modal' }} />

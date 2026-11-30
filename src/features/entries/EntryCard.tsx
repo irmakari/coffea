@@ -104,6 +104,20 @@ export function EntryCard({ entry, flat = false }: { entry: Entry; flat?: boolea
   );
 }
 
+// A tile's square picture: the sticker on tan, as the large card shows it,
+// else the photo, else the drawing of the drink.
+function TilePicture({ entry }: { entry: Entry }) {
+  const sticker = useSticker(entry.photoUrl, entry.photoPath);
+  if (sticker) {
+    return (
+      <View style={[styles.tilePhoto, styles.tileSticker]}>
+        <Image source={{ uri: sticker }} contentFit="contain" transition={250} style={styles.cardSticker} />
+      </View>
+    );
+  }
+  return <CoffeePhoto uri={entry.photoUrl} cacheKey={entry.photoPath} drink={entry.type} ratio="square" style={styles.tilePhoto} />;
+}
+
 // A small square card for horizontal shelves.
 export function EntryTile({ entry }: { entry: Entry }) {
   const subtitle = typeAndCafe(entry);
@@ -114,7 +128,7 @@ export function EntryTile({ entry }: { entry: Entry }) {
       style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
     >
       <View>
-        <CoffeePhoto uri={entry.photoUrl} cacheKey={entry.photoPath} drink={entry.type} ratio="square" style={styles.tilePhoto} />
+        <TilePicture entry={entry} />
         {entry.isFavorite ? (
           <View style={styles.tileHeart}>
             <Icon name="heart" size={12} filled />
@@ -133,9 +147,18 @@ export function EntryTile({ entry }: { entry: Entry }) {
   );
 }
 
-// The row's picture: the photo, or without one the drawing of the drink
-// straight on the page, as the calendar draws it, not on a tile of its own.
+// The row's picture: the sticker, or without one the drawing of the drink,
+// both straight on the page as the calendar draws them, not on a tile of
+// their own. The photo stands in while its sticker is cut, or where none can be.
 function Thumbnail({ entry }: { entry: Entry }) {
+  const sticker = useSticker(entry.photoUrl, entry.photoPath);
+  if (sticker) {
+    return (
+      <View style={styles.thumbnailBare}>
+        <Image source={{ uri: sticker }} contentFit="contain" transition={200} style={styles.thumbnailSticker} />
+      </View>
+    );
+  }
   if (!entry.photoUrl && entry.type) {
     return (
       <View style={styles.thumbnailBare}>
@@ -255,6 +278,12 @@ const styles = themed(() => ({
     borderRadius: 18,
     borderCurve: 'continuous',
   },
+  tileSticker: {
+    aspectRatio: 1,
+    padding: spacing.md,
+    overflow: 'hidden',
+    backgroundColor: colors.highlight,
+  },
   tileHeart: {
     position: 'absolute',
     top: spacing.sm,
@@ -293,6 +322,10 @@ const styles = themed(() => ({
     height: THUMBNAIL,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  thumbnailSticker: {
+    width: THUMBNAIL,
+    height: THUMBNAIL,
   },
   rowText: {
     flex: 1,

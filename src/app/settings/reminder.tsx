@@ -12,6 +12,7 @@ import {
   sendTestReminder,
   useReminderSettings,
 } from '@/features/reminders/streakReminder';
+import { setCaffeineActivity, useCaffeineActivitySetting, widgetsAvailable } from '@/features/widgets/widgets';
 import { formatDate, t } from '@/i18n';
 import { colors, isDarkTheme, sizes, spacing, themed } from '@/theme';
 
@@ -23,6 +24,7 @@ export default function ReminderScreen() {
   const { entries } = useEntries();
   const favorite = useFavoriteCoffee();
   const [testSent, setTestSent] = useState(false);
+  const caffeineActivity = useCaffeineActivitySetting();
 
   const test = async () => {
     await sendTestReminder(entries, favorite).catch(() => {});
@@ -60,6 +62,25 @@ export default function ReminderScreen() {
           ios_backgroundColor={colors.border}
         />
       </View>
+
+      {widgetsAvailable() ? (
+        <View style={styles.row}>
+          <View style={styles.rowText}>
+            <Text variant="bodyStrong">{t('widgets.settings.title')}</Text>
+            <Text variant="small" color="textSecondary">
+              {t('widgets.settings.body')}
+            </Text>
+          </View>
+          <Switch
+            accessibilityLabel={t('widgets.settings.title')}
+            value={caffeineActivity}
+            onValueChange={setCaffeineActivity}
+            trackColor={{ true: colors.accent, false: colors.border }}
+            thumbColor={colors.surface}
+            ios_backgroundColor={colors.border}
+          />
+        </View>
+      ) : null}
 
       {denied ? (
         <View style={styles.denied}>

@@ -1,8 +1,10 @@
 import { en } from './en';
+import { currentLanguage, type Language } from './language';
+import { tr } from './tr';
 
-// English is the only language for now. To add another, create a dictionary
-// with the same shape as `en` and select it here from the device locale.
-const dictionary = en;
+// One dictionary per language, all in the shape of `en`. Which one is read
+// is decided at each call, so a new language shows as soon as screens redraw.
+const dictionaries: Record<Language, unknown> = { en, tr };
 
 type Leaves<T, Prefix extends string = ''> = {
   [K in keyof T & string]: T[K] extends string ? `${Prefix}${K}` : Leaves<T[K], `${Prefix}${K}.`>;
@@ -11,7 +13,7 @@ type Leaves<T, Prefix extends string = ''> = {
 export type TranslationKey = Leaves<typeof en>;
 
 export function t(key: TranslationKey, params?: Record<string, string | number>): string {
-  let value: unknown = dictionary;
+  let value: unknown = dictionaries[currentLanguage()];
   for (const part of key.split('.')) {
     value = (value as Record<string, unknown>)[part];
   }
@@ -22,4 +24,5 @@ export function t(key: TranslationKey, params?: Record<string, string | number>)
   );
 }
 
-export { currencyLabel, currencySymbol, formatCurrency, formatDate, formatNumber, locale, weekdayInitials } from './format';
+export { currencyLabel, currencySymbol, formatCurrency, formatDate, formatNumber, upper, weekdayInitials } from './format';
+export { currentLocale, languageNames, languages, setLanguage, useLanguage, type Language } from './language';

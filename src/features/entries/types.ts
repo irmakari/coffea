@@ -1,3 +1,5 @@
+import { mapSharingDefault } from '@/features/places/mapSharing';
+
 export const coffeeTypes = [
   'turkish',
   'espresso',
@@ -139,6 +141,21 @@ export function recognizeType(value: string | null): string | null {
   return typeSpellings[spelling] ?? moreSpellings[spelling] ?? value;
 }
 
+// Where a coffee was had: a point and the names the phone gave its area.
+export type Place = {
+  latitude: number;
+  longitude: number;
+  district: string | null;
+  city: string | null;
+  country: string | null;
+};
+
+// A coffee at home keeps its pin on the user's own map, but never goes on
+// friends' maps, so no one is shown where a friend lives.
+export function sharesPlace(venue: Venue | null): boolean {
+  return venue !== 'home';
+}
+
 // A saved coffee, as the app reads it.
 export type Entry = {
   id: string;
@@ -166,6 +183,9 @@ export type Entry = {
   temperature: Temperature | null;
   // Had at a café, at home, or taken away.
   venue: Venue | null;
+  place: Place | null;
+  // Whether friends see it on their map.
+  showOnMap: boolean;
 };
 
 // What the entry form edits. Only `name` is required.
@@ -190,6 +210,8 @@ export type EntryDraft = {
   shots: Shots | null;
   temperature: Temperature | null;
   venue: Venue | null;
+  place: Place | null;
+  showOnMap: boolean;
 };
 
 export function emptyDraft(currency: string): EntryDraft {
@@ -209,6 +231,8 @@ export function emptyDraft(currency: string): EntryDraft {
     shots: null,
     temperature: null,
     venue: null,
+    place: null,
+    showOnMap: mapSharingDefault(),
   };
 }
 
@@ -241,6 +265,8 @@ export function draftFromEntry(entry: Entry, fallbackCurrency: string): EntryDra
     shots: entry.shots,
     temperature: entry.temperature,
     venue: entry.venue,
+    place: entry.place,
+    showOnMap: entry.showOnMap,
   };
 }
 

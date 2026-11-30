@@ -1,6 +1,6 @@
 import type { MaterialTopTabNavigationEventMap } from 'expo-router/js-top-tabs';
 import type { NavigationHelpers, ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -9,10 +9,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CupMark, Icon, Text, type IconName } from '@/components/ui';
 import { coffeeName } from '@/features/album/FriendsAlbum';
+import { useArcDrinks } from '@/features/entries/arcDrinks';
 import { DrinkArc, pointedAt } from '@/features/entries/DrinkArc';
-import { useEntries } from '@/features/entries/EntriesProvider';
 import { startLog } from '@/features/entries/logDraft';
-import { coffeeTypes } from '@/features/entries/types';
 import { markQuickLogTipSeen, quickLogTipSeen } from '@/features/entries/quickLogTip';
 import { useTabCup } from '@/features/profile/tabCup';
 import { t, type TranslationKey } from '@/i18n';
@@ -29,23 +28,6 @@ const tabs: Record<string, { icon: IconName; label: TranslationKey }> = {
 // Logging is the one thing the app is for, so its tab sits in the middle of
 // the bar as the app's cup instead of an icon and a label.
 const LOG_ROUTE = 'log';
-
-// How many drinks fan out over the cup when it is held and dragged.
-const ARC_DRINKS = 7;
-
-// The drinks most logged, then the usual ones, for the arc over the cup.
-function useArcDrinks() {
-  const { entries } = useEntries();
-  return useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const entry of entries) {
-      if (entry.type && entry.type !== 'other') counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
-    }
-    const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([type]) => type);
-    const usual = coffeeTypes.filter((type) => type !== 'other' && !ranked.includes(type));
-    return [...ranked, ...usual].slice(0, ARC_DRINKS);
-  }, [entries]);
-}
 
 // How far the tip's tail shows below its bubble.
 const TIP_TAIL = 5;

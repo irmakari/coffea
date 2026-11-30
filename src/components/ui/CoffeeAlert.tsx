@@ -16,7 +16,11 @@ type Shown = { title: string; message?: string; buttons: AlertButton[]; cancelab
 
 // One alert at a time, shown by the host at the root of the app. A second
 // asked for while one is up waits its turn.
-let present: ((alert: Shown) => void) | null = null;
+//
+// iOS cannot put the root's alert over a sheet that is already up, so a
+// sheet mounts a host of its own inside its Modal. The newest host shows
+// the alerts for as long as it is mounted.
+const presenters: ((alert: Shown) => void)[] = [];
 const waiting: Shown[] = [];
 
 // The app's own Alert.alert: the same arguments, drawn in the app's style.
@@ -33,6 +37,7 @@ export function showAlert(
     buttons: buttons?.length ? buttons : [{ text: 'OK' }],
     cancelable: options?.cancelable ?? false,
   };
+  const present = presenters.at(-1);
   if (present) present(alert);
   else waiting.push(alert);
 }
@@ -57,7 +62,8 @@ function AlertAction({ button, onPress, grow }: { button: AlertButton; onPress: 
   );
 }
 
-// Mounted once at the root. Fades the page back and lifts the alert in.
+// Mounted at the root, and again inside any sheet that asks for alerts.
+// Fades the page back and lifts the alert in.
 export function AlertHost() {
   // Any asked for before the host was up are shown first.
   const [alert, setAlert] = useState<Shown | null>(() => waiting.shift() ?? null);
@@ -65,7 +71,7 @@ export function AlertHost() {
   const queue = useRef<Shown[]>(waiting.splice(0));
 
   useEffect(() => {
-    present = (next) => {
+    const present = (next: Shown) => {
       setAlert((current) => {
         if (current) {
           queue.current.push(next);
@@ -74,8 +80,9 @@ export function AlertHost() {
         return next;
       });
     };
+    presenters.push(present);
     return () => {
-      present = null;
+      presenters.splice(presenters.indexOf(present), 1);
     };
   }, []);
 

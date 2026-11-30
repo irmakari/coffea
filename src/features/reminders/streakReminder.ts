@@ -8,8 +8,9 @@ import { useEntries } from '@/features/entries/EntriesProvider';
 import { startLog } from '@/features/entries/logDraft';
 import type { Entry } from '@/features/entries/types';
 import { coffeeLabel, favoriteOf, useChosenFavorite } from '@/features/profile/favoriteCoffee';
+import { openFromReceiptNotification } from '@/features/receipt/receiptReminder';
 import { computeStreak } from '@/features/stats/stats';
-import { t } from '@/i18n';
+import { t, useLanguage } from '@/i18n';
 
 // A nudge in the evening on a day without a coffee, so a streak is not lost
 // by forgetting to log one. Scheduled on the phone itself, a week ahead, and
@@ -178,6 +179,8 @@ export function useStreakReminders(signedIn: boolean) {
   const { entries, status } = useEntries();
   const settings = useReminderSettings();
   const picked = useChosenFavorite();
+  // Planned reminders carry their words, so a new language plans them again.
+  const language = useLanguage();
   useEffect(() => {
     if (!signedIn) {
       cancelPlanned().catch(() => {});
@@ -185,12 +188,16 @@ export function useStreakReminders(signedIn: boolean) {
     }
     if (status !== 'ready') return;
     planReminders(entries, settings, favoriteOf(entries, picked)).catch(() => {});
-  }, [signedIn, entries, status, settings, picked]);
+  }, [signedIn, entries, status, settings, picked, language]);
 }
 
 function openFromReminder(response: Notifications.NotificationResponse | null) {
   if (!response || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
   const data = response.notification.request.content.data;
+  if (openFromReceiptNotification(data)) {
+    Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    return;
+  }
   if (data?.kind !== 'streak-reminder') return;
   startLog({ drink: typeof data.drink === 'string' ? data.drink : undefined });
   Notifications.clearLastNotificationResponseAsync().catch(() => {});

@@ -1,12 +1,15 @@
 import { router } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
-import { Button, Card, CupMark, PageHeader, RollingNumber, Screen, SectionHeader, SegmentedControl, Text } from '@/components/ui';
+import { Button, Card, CupMark, Icon, PageHeader, RollingNumber, Screen, SectionHeader, SegmentedControl, Text } from '@/components/ui';
 import { useEntries } from '@/features/entries/EntriesProvider';
 import { EntryRow } from '@/features/entries/EntryCard';
 import { isCoffeeType } from '@/features/entries/types';
 import { totalCaffeine } from '@/features/stats/caffeine';
+import { ReceiptGlyph } from '@/features/receipt/ReceiptCard';
+import { CoffeeClock, Insights, PersonalityCard, RhythmChart } from '@/features/stats/charts';
+import { byHour, insightsFor, personalityOf, rhythm, usualMinute } from '@/features/stats/insights';
 import { shelvesFor } from '@/features/stats/shelves';
 import { ledgeColor, StickerShelf } from '@/features/stats/StickerShelf';
 import {
@@ -106,6 +109,11 @@ export default function StatsScreen() {
   const rated = inPeriod.filter((entry) => entry.rating !== null);
   const averageRating =
     rated.length > 0 ? rated.reduce((sum, entry) => sum + (entry.rating ?? 0), 0) / rated.length : null;
+  const bars = useMemo(() => rhythm(inPeriod, period), [inPeriod, period]);
+  const hours = useMemo(() => byHour(inPeriod), [inPeriod]);
+  const usual = useMemo(() => usualMinute(inPeriod), [inPeriod]);
+  const insights = useMemo(() => insightsFor(entries, inPeriod, period), [entries, inPeriod, period]);
+  const personality = useMemo(() => personalityOf(inPeriod), [inPeriod]);
 
   return (
     <Screen scroll edges={['top', 'bottom']}>
@@ -151,6 +159,40 @@ export default function StatsScreen() {
             </View>
           </View>
 
+          {period === 'week' || period === 'month' ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: '/receipt', params: { period } })}
+              style={({ pressed }) => [styles.receipt, pressed && styles.receiptPressed]}
+            >
+              <View style={styles.receiptStub}>
+                <ReceiptGlyph size={30} />
+              </View>
+              <View style={styles.receiptText}>
+                <Text variant="subheading">{t('stats.receipt.open')}</Text>
+                <Text variant="caption" color="textSecondary" numberOfLines={2}>
+                  {t('stats.receipt.body')}
+                </Text>
+              </View>
+              <Icon name="chevronRight" size={18} color="textMuted" />
+            </Pressable>
+          ) : null}
+
+          {insights.length > 0 ? (
+            <View style={styles.section}>
+              <SectionHeader large title={t('stats.insights.title')} />
+              <Insights lines={insights} />
+            </View>
+          ) : null}
+
+          <View style={styles.section}>
+            <SectionHeader large title={t('stats.rhythm.title')} />
+            <Text variant="small" color="textSecondary" style={styles.lead}>
+              {t(`stats.rhythm.${period}`)}
+            </Text>
+            <RhythmChart key={period} bars={bars} monthly={period === 'year' || period === 'all'} />
+          </View>
+
           {shelves.length > 0 ? (
             <View style={styles.shelves}>
               {shelves.map((shelf, index) => (
@@ -168,6 +210,20 @@ export default function StatsScreen() {
           {period === 'year' ? (
             <Button variant="secondary" label={t('year.open')} onPress={() => router.push('/year')} style={styles.year} />
           ) : null}
+
+          {stats.total >= 5 ? (
+            <View style={styles.section}>
+              <PersonalityCard personality={personality} drink={stats.topType?.label ?? null} />
+            </View>
+          ) : null}
+
+          <View style={styles.section}>
+            <SectionHeader large title={t('stats.clock.title')} />
+            <CoffeeClock key={period} hours={hours} usual={usual} />
+            <Text variant="caption" color="textMuted" style={styles.note}>
+              {t('stats.clock.body')}
+            </Text>
+          </View>
 
           {stats.topType || topCafe ? (
             <View style={styles.section}>
@@ -321,6 +377,37 @@ const styles = themed(() => ({
   shelves: {
     marginTop: spacing.xl,
     gap: spacing.xl,
+  },
+  lead: {
+    marginTop: -spacing.xs,
+    marginBottom: spacing.md,
+  },
+  receipt: {
+    marginTop: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    paddingRight: spacing.lg,
+    borderRadius: radii.frame,
+    borderCurve: 'continuous',
+    backgroundColor: colors.surface,
+  },
+  receiptPressed: {
+    opacity: 0.75,
+  },
+  receiptStub: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+    backgroundColor: colors.highlight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  receiptText: {
+    flex: 1,
+    gap: 2,
   },
   year: {
     marginTop: spacing.lg,
